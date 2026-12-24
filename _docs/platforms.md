@@ -514,7 +514,7 @@ bot, err := github.New(github.Config{
 })
 ```
 
-Optional `github.Config` fields: `Path` (webhook route, default `/webhook`),
+Optional `github.Config` fields: `WebhookPath` (webhook route, default `/webhook`),
 `HTTPClient` (the outbound API client; defaults to a 30-second timeout), and the
 reaction-polling trio — `ReactionPollRepos` (opt-in; empty disables polling,
 and the poller only starts when an `OnReaction` handler is registered before

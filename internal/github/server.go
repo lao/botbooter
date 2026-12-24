@@ -103,8 +103,7 @@ func (a *adapter) handleIssueComment(dispatchCtx context.Context, w http.Respons
 // handlePullRequest routes pull_request deliveries to cfg.OnPullRequest.
 // Parsing happens only when a callback is set, so a nil callback costs the
 // same as an unknown event type. Only actions that create or change the PR's
-// reviewable content pass, and the comment path's reply-loop filter applies
-// to the PR author.
+// reviewable content pass, and PRs the bot itself authored are dropped.
 func (a *adapter) handlePullRequest(dispatchCtx context.Context, w http.ResponseWriter, payload []byte) {
 	callback := a.cfg.OnPullRequest
 	if callback == nil {
@@ -118,12 +117,12 @@ func (a *adapter) handlePullRequest(dispatchCtx context.Context, w http.Response
 		return
 	}
 	event, ok := parsed.(*gogithub.PullRequestEvent)
-	if !ok || !reviewableAction(event.GetAction()) || a.isSelfOrBotUser(event.GetPullRequest().GetUser()) {
+	if !ok || !reviewableAction(event.GetAction()) || a.isSelf(event.GetPullRequest().GetUser()) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
 
-	a.ackAndDispatch(w, func() { callback(dispatchCtx, event) })
+	a.ackAndDispatch(w, func() { a.logCallbackError("pull_request", callback(dispatchCtx, event)) })
 }
 
 // reviewableAction reports whether a pull_request action creates or changes
@@ -153,7 +152,15 @@ func (a *adapter) handlePush(dispatchCtx context.Context, w http.ResponseWriter,
 		return
 	}
 
-	a.ackAndDispatch(w, func() { callback(dispatchCtx, event) })
+	a.ackAndDispatch(w, func() { a.logCallbackError("push", callback(dispatchCtx, event)) })
+}
+
+// logCallbackError logs a non-nil error returned by an event callback. The
+// delivery is already acked, so the error is reported, not retried.
+func (a *adapter) logCallbackError(event string, err error) {
+	if err != nil {
+		a.log().Error("github: event callback failed", "event", event, "error", err)
+	}
 }
 
 // ackAndDispatch bounds concurrent webhook dispatch with a counting semaphore
@@ -206,9 +213,11 @@ func (a *adapter) isSelfOrBot(event *gogithub.IssueCommentEvent) bool {
 // isSelfOrBotUser is the user-level check behind isSelfOrBot, shared with the
 // reaction poller so both ingress paths drop the same authors.
 func (a *adapter) isSelfOrBotUser(user *gogithub.User) bool {
-	if user.GetType() == "Bot" {
-		return true
-	}
+	return user.GetType() == "Bot" || a.isSelf(user)
+}
+
+// isSelf reports whether user is this bot's own account.
+func (a *adapter) isSelf(user *gogithub.User) bool {
 	a.mu.Lock()
 	selfID := a.selfID
 	a.mu.Unlock()
@@ -222,7 +231,7 @@ func (a *adapter) Connect(ctx context.Context, deps core.AdapterDeps) error {
 	detachedCtx, detachedCancel := context.WithCancel(context.WithoutCancel(ctx))
 
 	mux := http.NewServeMux()
-	mux.HandleFunc(a.cfg.Path, func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc(a.cfg.WebhookPath, func(w http.ResponseWriter, r *http.Request) {
 		// GitHub webhooks are always POST; there is no GET handshake.
 		if r.Method != http.MethodPost {
 			w.WriteHeader(http.StatusMethodNotAllowed)

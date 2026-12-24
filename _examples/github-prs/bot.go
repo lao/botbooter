@@ -29,11 +29,11 @@ func welcomeComment(login string) string {
 // GitHub's signed deliveries fail verification silently. Nil keeps poll mode,
 // where the webhook half is dead weight: a localhost-only listener with a
 // placeholder secret, so the example runs with credentials alone.
-func newBot(onPullRequest func(context.Context, *gogithub.PullRequestEvent)) (*botbooter.Bot, error) {
+func newBot(onPullRequest func(context.Context, *gogithub.PullRequestEvent) error) (*botbooter.Bot, error) {
 	cfg := github.Config{
 		WebhookSecret: os.Getenv("GITHUB_WEBHOOK_SECRET"),
 		Addr:          os.Getenv("GITHUB_ADDR"),
-		Path:          os.Getenv("GITHUB_PATH"), // optional; defaults to /webhook
+		WebhookPath:   os.Getenv("GITHUB_PATH"), // optional; defaults to /webhook
 		OnPullRequest: onPullRequest,
 	}
 	if onPullRequest != nil {

@@ -168,7 +168,7 @@ func newGitHubBot() (*botbooter.Bot, error) {
 	cfg := github.Config{
 		WebhookSecret: os.Getenv("GITHUB_WEBHOOK_SECRET"),
 		Addr:          os.Getenv("GITHUB_ADDR"),
-		Path:          os.Getenv("GITHUB_PATH"), // optional; defaults to /webhook
+		WebhookPath:   os.Getenv("GITHUB_PATH"), // optional; defaults to /webhook
 	}
 	// GitHub has no reaction webhook; the adapter polls instead, opt-in per
 	// repository. Without any repo in GITHUB_REPO the bot still echoes,

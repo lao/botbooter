@@ -269,9 +269,10 @@ func TestHandleWebhook_LargePushWithinCap(t *testing.T) {
 	cfg := patConfig()
 	var got []*gogithub.PushEvent
 	done := make(chan struct{}, 1)
-	cfg.OnPush = func(_ context.Context, event *gogithub.PushEvent) {
+	cfg.OnPush = func(_ context.Context, event *gogithub.PushEvent) error {
 		got = append(got, event)
 		done <- struct{}{}
+		return nil
 	}
 	a, err := newAdapter(cfg)
 	asserts.NoError(t, err, "new adapter")
@@ -564,14 +565,14 @@ func TestConnect_AppModeSkipsSelfResolution(t *testing.T) {
 	asserts.Equal(t, apiCalls.Load(), int64(0), "App-mode Connect must make no GitHub API round-trip")
 }
 
-// A non-default cfg.Path must actually route: the webhook lands on the custom
+// A non-default cfg.WebhookPath must actually route: the webhook lands on the custom
 // route and the default route no longer exists.
 func TestConnect_CustomPathRoutes(t *testing.T) {
 	srv := selfIdentityServer(t)
 	defer srv.Close()
 
 	cfg := patConfig()
-	cfg.Path = "/hooks/gh"
+	cfg.WebhookPath = "/hooks/gh"
 	a, err := newAdapter(cfg)
 	asserts.NoError(t, err, "new adapter")
 	a.client = testClient(t, srv)
@@ -867,9 +868,10 @@ func TestHandleWebhook_DispatchesPullRequest(t *testing.T) {
 			cfg := patConfig()
 			var got []*gogithub.PullRequestEvent
 			done := make(chan struct{}, 1)
-			cfg.OnPullRequest = func(_ context.Context, event *gogithub.PullRequestEvent) {
+			cfg.OnPullRequest = func(_ context.Context, event *gogithub.PullRequestEvent) error {
 				got = append(got, event)
 				done <- struct{}{}
+				return nil
 			}
 			a, err := newAdapter(cfg)
 			asserts.NoError(t, err, "new adapter")
@@ -887,13 +889,32 @@ func TestHandleWebhook_DispatchesPullRequest(t *testing.T) {
 	}
 }
 
+// PRs opened by other bots reach the callback; only the bot's own are dropped.
+func TestHandleWebhook_DispatchesBotAuthoredPullRequest(t *testing.T) {
+	cfg := patConfig()
+	done := make(chan struct{}, 1)
+	cfg.OnPullRequest = func(context.Context, *gogithub.PullRequestEvent) error {
+		done <- struct{}{}
+		return nil
+	}
+	a, err := newAdapter(cfg)
+	asserts.NoError(t, err, "new adapter")
+	w := httptest.NewRecorder()
+
+	a.handleWebhook(context.Background(), w, webhookRequest("hook-secret", "pull_request", prBotAuthored), core.AdapterDeps{})
+	awaitDispatch(t, done, 1)
+
+	asserts.Equal(t, w.Code, http.StatusOK, "authentic request should be 200")
+}
+
 func TestHandleWebhook_DispatchesPush(t *testing.T) {
 	cfg := patConfig()
 	var got []*gogithub.PushEvent
 	done := make(chan struct{}, 1)
-	cfg.OnPush = func(_ context.Context, event *gogithub.PushEvent) {
+	cfg.OnPush = func(_ context.Context, event *gogithub.PushEvent) error {
 		got = append(got, event)
 		done <- struct{}{}
+		return nil
 	}
 	a, err := newAdapter(cfg)
 	asserts.NoError(t, err, "new adapter")
@@ -908,9 +929,9 @@ func TestHandleWebhook_DispatchesPush(t *testing.T) {
 	asserts.Equal(t, got[0].GetAfter(), "def456", "after sha")
 }
 
-// The pull_request path applies the same drops as the comment path even with a
-// callback registered: non-reviewable actions, bot and self authors, and
-// unparseable payloads all ack 200 without invoking it.
+// The pull_request path drops deliveries even with a callback registered:
+// non-reviewable actions, self-authored PRs, and unparseable payloads all ack
+// 200 without invoking it.
 func TestHandleWebhook_PullRequestDroppedWithCallback(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -918,7 +939,6 @@ func TestHandleWebhook_PullRequestDroppedWithCallback(t *testing.T) {
 		prep    func(a *adapter)
 	}{
 		{"ClosedAction", prClosed, nil},
-		{"BotAuthor", prBotAuthored, nil},
 		{"SelfAuthor", prSelfAuthored, func(a *adapter) {
 			a.mu.Lock()
 			a.selfID = 777
@@ -930,7 +950,7 @@ func TestHandleWebhook_PullRequestDroppedWithCallback(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := patConfig()
 			var calls atomic.Int64
-			cfg.OnPullRequest = func(context.Context, *gogithub.PullRequestEvent) { calls.Add(1) }
+			cfg.OnPullRequest = func(context.Context, *gogithub.PullRequestEvent) error { calls.Add(1); return nil }
 			a, err := newAdapter(cfg)
 			asserts.NoError(t, err, "new adapter")
 			if tc.prep != nil {
@@ -955,9 +975,10 @@ func TestHandleWebhook_CallbackCoveredByDrain(t *testing.T) {
 	cfg := patConfig()
 	entered := make(chan struct{})
 	release := make(chan struct{})
-	cfg.OnPullRequest = func(context.Context, *gogithub.PullRequestEvent) {
+	cfg.OnPullRequest = func(context.Context, *gogithub.PullRequestEvent) error {
 		close(entered)
 		<-release
+		return nil
 	}
 	a, err := newAdapter(cfg)
 	asserts.NoError(t, err, "new adapter")
