@@ -63,7 +63,7 @@ func newBot(botType string) (*botbooter.Bot, error) {
 		cfg := github.Config{
 			WebhookSecret: os.Getenv("GITHUB_WEBHOOK_SECRET"),
 			Addr:          os.Getenv("GITHUB_ADDR"),
-			Path:          os.Getenv("GITHUB_PATH"), // optional; defaults to /webhook
+			WebhookPath:   os.Getenv("GITHUB_PATH"), // optional; defaults to /webhook
 		}
 		return githubenv.NewBot(cfg)
 	case "gitlab":

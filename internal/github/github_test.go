@@ -57,12 +57,12 @@ func TestNewAdapter_Validation(t *testing.T) {
 func TestNewAdapter_Normalization(t *testing.T) {
 	cfg := patConfig()
 	cfg.Addr = "8080"
-	cfg.Path = "hooks"
+	cfg.WebhookPath = "hooks"
 	a, err := newAdapter(cfg)
 
 	asserts.NoError(t, err, "valid PAT config")
 	asserts.Equal(t, a.cfg.Addr, ":8080", "bare port gets a colon")
-	asserts.Equal(t, a.cfg.Path, "/hooks", "path gets a leading slash")
+	asserts.Equal(t, a.cfg.WebhookPath, "/hooks", "path gets a leading slash")
 	asserts.NotNil(t, a.cfg.HTTPClient, "default HTTP client applied")
 	asserts.NotNil(t, a.client, "go-github client built")
 }
@@ -71,7 +71,7 @@ func TestNewAdapter_DefaultPath(t *testing.T) {
 	a, err := newAdapter(patConfig())
 
 	asserts.NoError(t, err, "valid PAT config")
-	asserts.Equal(t, a.cfg.Path, "/webhook", "default path")
+	asserts.Equal(t, a.cfg.WebhookPath, "/webhook", "default path")
 }
 
 // The inbound body cap follows the configured capability: a bot that handles
@@ -85,13 +85,13 @@ func TestNewAdapter_RequestByteLimitFollowsConfig(t *testing.T) {
 	asserts.Equal(t, base.maxRequestBytes, int64(smallRequestBytes), "no large-event callback caps small")
 
 	push := patConfig()
-	push.OnPush = func(context.Context, *gogithub.PushEvent) {}
+	push.OnPush = func(context.Context, *gogithub.PushEvent) error { return nil }
 	withPush, err := newAdapter(push)
 	asserts.NoError(t, err, "OnPush config")
 	asserts.Equal(t, withPush.maxRequestBytes, int64(largeRequestBytes), "OnPush raises the cap")
 
 	pr := patConfig()
-	pr.OnPullRequest = func(context.Context, *gogithub.PullRequestEvent) {}
+	pr.OnPullRequest = func(context.Context, *gogithub.PullRequestEvent) error { return nil }
 	withPR, err := newAdapter(pr)
 	asserts.NoError(t, err, "OnPullRequest config")
 	asserts.Equal(t, withPR.maxRequestBytes, int64(largeRequestBytes), "OnPullRequest raises the cap")

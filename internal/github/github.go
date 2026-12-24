@@ -69,26 +69,26 @@ type Config struct {
 	// Addr is the local TCP address the webhook server binds, e.g. ":8080". A
 	// bare port ("8080") is accepted as shorthand for ":8080".
 	Addr string
-	// Path is the webhook route; it defaults to /webhook.
-	Path string
+	// WebhookPath is the webhook route; it defaults to /webhook.
+	WebhookPath string
 
 	// OnPullRequest, when set, receives pull_request webhook deliveries whose
 	// action is "opened", "reopened" or "synchronize" — the deliveries that
 	// create or change a PR's reviewable content. Other actions, and PRs
-	// authored by any bot or by this bot's own account, are acked and dropped,
-	// mirroring the comment path's reply-loop filter. The callback runs on a
-	// dispatch goroutine covered by Disconnect's drain (same contract as
-	// message dispatch), so it should hand long work off and return promptly.
-	// Nil (the default) keeps the previous behavior: pull_request deliveries
-	// are acked and dropped. The webhook must also be subscribed to the
-	// pull_request event, or GitHub never delivers one.
-	OnPullRequest func(ctx context.Context, event *gogithub.PullRequestEvent)
+	// authored by this bot's own account, are acked and dropped, matching the
+	// GitLab and Bitbucket adapters. The callback runs on a dispatch goroutine
+	// covered by Disconnect's drain (same contract as message dispatch), so it
+	// should hand long work off and return promptly; a non-nil error is logged
+	// by the adapter. Nil (the default) keeps the previous behavior:
+	// pull_request deliveries are acked and dropped. The webhook must also be
+	// subscribed to the pull_request event, or GitHub never delivers one.
+	OnPullRequest func(ctx context.Context, event *gogithub.PullRequestEvent) error
 
 	// OnPush, when set, receives push webhook deliveries, unfiltered — ref
 	// filtering (e.g. default branch only) is the callback's job. Same
-	// goroutine and drain contract as OnPullRequest. Nil (the default) acks
-	// and drops; the webhook must also be subscribed to the push event.
-	OnPush func(ctx context.Context, event *gogithub.PushEvent)
+	// goroutine, drain and error contract as OnPullRequest. Nil (the default)
+	// acks and drops; the webhook must also be subscribed to the push event.
+	OnPush func(ctx context.Context, event *gogithub.PushEvent) error
 
 	// HTTPClient is the base client for outbound GitHub API calls; a default
 	// client with a 30s timeout is used when nil. In App mode only its
@@ -256,12 +256,12 @@ func newAdapter(cfg Config) (*adapter, error) {
 	if _, err := strconv.Atoi(cfg.Addr); err == nil {
 		cfg.Addr = ":" + cfg.Addr
 	}
-	if cfg.Path == "" {
-		cfg.Path = defaultPath
+	if cfg.WebhookPath == "" {
+		cfg.WebhookPath = defaultPath
 	}
 	// A pattern without a leading slash panics ServeMux at Connect.
-	if !strings.HasPrefix(cfg.Path, "/") {
-		cfg.Path = "/" + cfg.Path
+	if !strings.HasPrefix(cfg.WebhookPath, "/") {
+		cfg.WebhookPath = "/" + cfg.WebhookPath
 	}
 	pollRepos, wildcardOwners, err := parsePollRepos(cfg.ReactionPollRepos)
 	if err != nil {
